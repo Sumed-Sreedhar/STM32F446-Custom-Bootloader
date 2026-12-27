@@ -1,47 +1,38 @@
 # STM32F446RE Custom Bootloader
 
-A custom bootloader and application architecture developed for the STM32F446RE.
+A custom Flash-partitioned bootloader and application architecture for the **STM32F446RE** microcontroller.
 
-## Memory Layout
+## Flash Memory Layout
 
-| Region             | Address      |
-| ------------------ | -----------: |
-| Bootloader         | `0x08000000` |
-| Application Header | `0x08008000` |
-| Application        | `0x0800C000` |
+| Region | Start Address | Notes |
+| --- | ---: | --- |
+| Bootloader | `0x08000000` | Runs on reset; validates and jumps to the application |
+| Application Header | `0x08008000` | Dedicated 16 KB metadata region (`AppHeader`) |
+| Application | `0x0800C000` | Linked to start after the header region |
 
-The application header occupies a dedicated 16 KB region between the bootloader and application image.
+```mermaid
+flowchart LR
+    B["Bootloader\n0x08000000"] --> H["App Header (16 KB)\n0x08008000"] --> A["Application\n0x0800C000"]
+```
 
-The header stores application metadata and is currently used to validate the application before attempting a bootloader-to-application handoff.
+## Boot Handoff Flow
 
-## Current Features
+```mermaid
+flowchart TD
+    R["Reset → Bootloader"] --> V{"Magic number valid &\nReset Handler in Flash?"}
+    V -- No --> F["Enter failure state"]
+    V -- Yes --> C["Disable IRQs, stop SysTick,\nset MSP, relocate VTOR"]
+    C --> J["Jump to Application Reset Handler"]
+```
 
-- Separate bootloader and application projects
-- Custom Flash memory partitioning
-- Dedicated 16 KB application header region
-- Application linked to `0x0800C000`
-- Application header placed at `0x08008000`
-- Magic-number based application validation
-- Application Reset Handler address validation
-- Bootloader reads the application's initial MSP and Reset Handler
-- Bootloader-to-application handoff
-- MSP initialization before application jump
-- SysTick cleanup before handoff
-- Interrupt disabling before application jump
-- Vector table relocation
-- Application startup through its Reset Handler
-- STM32 HAL / STM32CubeIDE
+## Features
 
-## Application Validation
+- Separate `bootloader/` and `application/` STM32CubeIDE projects
+- Custom Flash partitioning with a dedicated 16 KB `AppHeader` region at `0x08008000`
+- Magic-number and Reset Handler Flash-range validation before jump
+- Clean handoff: interrupt disable, SysTick cleanup, MSP initialization, and VTOR relocation
 
-Before jumping to the application, the bootloader validates:
-
-1. The application header contains the expected magic number.
-2. The application's Reset Handler points to the STM32 Flash memory region.
-
-If validation fails, the bootloader does not attempt to jump to the application and instead enters a failure state.
-
-The current application header contains:
+## Application Header
 
 ```c
 typedef struct
@@ -51,3 +42,34 @@ typedef struct
     uint32_t version;
     uint32_t crc;
 } AppHeader;
+```
+
+## Repository Structure
+
+```text
+├── bootloader/     # STM32CubeIDE project (F446_Bootloader.ioc, STM32F446RETX_FLASH.ld)
+└── application/    # STM32CubeIDE project (F446_Application.ioc, linked at 0x0800C000)
+```
+
+## Build and Flash (STM32CubeIDE)
+
+### Prerequisites
+
+- **STM32CubeIDE**
+- **STM32 Nucleo-F446RE** with onboard ST-LINK/V2-1
+
+### Steps
+
+1. Clone this repository:
+   ```bash
+   git clone https://github.com/adarshaudupa/STM32F446-Custom-Bootloader.git
+   ```
+2. Open **STM32CubeIDE** → **File** → **Import...** → **General** → **Existing Projects into Workspace**.
+3. Import **both** `bootloader/` and `application/` as separate projects.
+4. Build and flash `bootloader/` first (`Ctrl+B`, then `Run` / `Debug`).
+5. Build and flash `application/` (verify its linker script places the vector table at `0x0800C000` and header at `0x08008000`).
+6. Reset the board; the bootloader validates the header and hands off execution to the application.
+
+## License
+
+No license file is currently set in the upstream repository (`Sumed-Sreedhar/STM32F446-Custom-Bootloader`). Add a license with upstream agreement before redistributing.
